@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createServer as createViteServer } from 'vite'
+import { createAgentResponder } from './serverCore.mjs'
 
 const env = loadEnvFile(resolve('.env'))
 const apiKey = env.apiKey || env.API_KEY || env.VOLCENGINE_API_KEY
@@ -30,9 +31,11 @@ const ALLOWED_ACTIONS = new Set([
 ])
 const ALLOWED_TONES = new Set(['neutral', 'success', 'warning'])
 const ALLOWED_VARIANTS = new Set(['primary', 'secondary'])
-const deterministicConfig = loadDeterministicConfig(
-  resolve('config/a2ui-deterministic.json'),
-)
+const respondToAgent = createAgentResponder({
+  apiKey,
+  baseurl,
+  model,
+})
 
 const vite = await createViteServer({
   server: { middlewareMode: true },
@@ -55,88 +58,8 @@ server.listen(port, host, () => {
 async function handleA2UIAgent(req, res) {
   try {
     const body = await readJson(req)
-    const userMessage = String(body.message || '').trim()
-    const context = body.context || {}
-    const currentComponents = Array.isArray(context.currentComponents)
-      ? normalizeComponents(context.currentComponents)
-      : []
-    const shouldPatch = hasEditableForm(currentComponents)
-
-    if (!userMessage) {
-      sendJson(res, 400, { error: 'Missing message' })
-      return
-    }
-
-    if (shouldPatch) {
-      const patch = buildDeterministicPatch(userMessage, currentComponents)
-      const patchedComponents = applyPatch(currentComponents, patch)
-
-      sendJson(res, 200, {
-        agentMessage: patch.message || summarizePatch(patch),
-        components: patchedComponents,
-      })
-      return
-    }
-
-    sendJson(res, 200, buildDeterministicResponse(userMessage))
-    return
-
-    const response = await fetch(toChatCompletionsUrl(baseurl), {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        messages: shouldPatch
-          ? buildPatchMessages(userMessage, currentComponents, context.recentEvents)
-          : buildFullSchemaMessages(userMessage, currentComponents, context.recentEvents),
-        temperature: 0.2,
-      }),
-    })
-
-    const data = await response.json()
-
-    if (!response.ok) {
-      sendJson(res, response.status, {
-        error: data?.error?.message || data?.message || 'Volcengine request failed',
-      })
-      return
-    }
-
-    const content = data?.choices?.[0]?.message?.content
-    const parsed = parseJsonContent(content)
-
-    if (shouldPatch) {
-      const patch = normalizePatch(parsed)
-
-      if (!patch) {
-        sendJson(res, 502, {
-          error: 'Model did not return a valid A2UI patch',
-          raw: content,
-        })
-        return
-      }
-
-      const patchedComponents = applyPatch(currentComponents, patch)
-
-      sendJson(res, 200, {
-        agentMessage: patch.message || summarizePatch(patch),
-        components: patchedComponents,
-      })
-      return
-    }
-
-    if (!isA2UIResponse(parsed)) {
-      sendJson(res, 502, {
-        error: 'Model did not return a valid A2UI response',
-        raw: content,
-      })
-      return
-    }
-
-    sendJson(res, 200, normalizeA2UIResponse(parsed))
+    const response = await respondToAgent(body)
+    sendJson(res, response.status, response.body)
   } catch (error) {
     sendJson(res, 500, {
       error: error instanceof Error ? error.message : 'Unknown server error',
@@ -173,110 +96,6 @@ function loadEnvFile(path) {
       acc[key] = value
       return acc
     }, {})
-}
-
-function loadDeterministicConfig(path) {
-  if (!existsSync(path)) {
-    throw new Error(`Missing deterministic config: ${path}`)
-  }
-
-  const parsed = JSON.parse(readFileSync(path, 'utf8'))
-  const templates = Array.isArray(parsed.templates)
-    ? parsed.templates.map(normalizeConfiguredTemplate).filter(Boolean)
-    : []
-  const patchRules = Array.isArray(parsed.patchRules)
-    ? parsed.patchRules.map(normalizeConfiguredPatchRule).filter(Boolean)
-    : []
-
-  if (!templates.length) {
-    throw new Error('Deterministic config must include at least one template.')
-  }
-
-  return {
-    templates,
-    patchRules,
-  }
-}
-
-function normalizeConfiguredTemplate(template, index) {
-  if (!template || typeof template !== 'object') {
-    return null
-  }
-
-  const [component] = normalizeComponents([
-    {
-      id: template.id || `configured-template-${index + 1}`,
-      type: 'form',
-      title: template.title,
-      description: template.description,
-      fields: template.fields,
-      submitLabel: '提交表单',
-      submitAction: 'create_enterprise_form',
-    },
-  ])
-
-  if (!component) {
-    return null
-  }
-
-  return {
-    id: component.id,
-    default: Boolean(template.default),
-    intentKeywords: normalizeKeywords(template.intentKeywords),
-    title: component.title,
-    description: component.description,
-    fields: component.fields,
-  }
-}
-
-function normalizeConfiguredPatchRule(rule, index) {
-  if (!rule || typeof rule !== 'object') {
-    return null
-  }
-
-  return {
-    id: safeId(rule.id, `patch-rule-${index + 1}`),
-    op: text(rule.op, 'noop'),
-    intentKeywords: normalizeKeywords(rule.intentKeywords),
-    duplicateFieldName: rule.duplicateFieldName
-      ? safeId(rule.duplicateFieldName)
-      : undefined,
-    duplicateMessage: text(rule.duplicateMessage, ''),
-    targetFieldNames: normalizeFieldNames(rule.targetFieldNames),
-    position: normalizeConfiguredPatchPosition(rule.position),
-    field: rule.field ? normalizeFields([rule.field])[0] : undefined,
-    changes: rule.changes && typeof rule.changes === 'object' ? rule.changes : {},
-    message: text(rule.message, ''),
-  }
-}
-
-function normalizeKeywords(keywords) {
-  return Array.isArray(keywords)
-    ? keywords.map((keyword) => text(keyword, '').trim()).filter(Boolean)
-    : []
-}
-
-function normalizeFieldNames(names) {
-  return Array.isArray(names)
-    ? names.map((name) => safeId(name, '')).filter(Boolean)
-    : []
-}
-
-function normalizeConfiguredPatchPosition(position) {
-  if (!position || typeof position !== 'object') {
-    return {}
-  }
-
-  return {
-    beforeFieldName: position.beforeFieldName
-      ? safeId(position.beforeFieldName)
-      : undefined,
-    afterFieldName: position.afterFieldName
-      ? safeId(position.afterFieldName)
-      : undefined,
-    beforeAnyFieldName: normalizeFieldNames(position.beforeAnyFieldName),
-    afterAnyFieldName: normalizeFieldNames(position.afterAnyFieldName),
-  }
 }
 
 function toChatCompletionsUrl(value) {
@@ -400,17 +219,13 @@ function normalizeComponent(component, index) {
   }
 
   if (component.type === 'table') {
+    const columns = normalizeTableColumns(component.columns)
+
     return {
       ...base,
       title: text(component.title, '表格'),
-      columns: Array.isArray(component.columns)
-        ? component.columns.map((column) => text(column, '列'))
-        : [],
-      rows: Array.isArray(component.rows)
-        ? component.rows.map((row) =>
-            Array.isArray(row) ? row.map((cell) => text(cell, '')) : [],
-          )
-        : [],
+      columns,
+      rows: normalizeTableRows(component.rows, columns),
     }
   }
 
@@ -431,7 +246,7 @@ function normalizeComponent(component, index) {
     description: text(component.description, ''),
     tone: ALLOWED_TONES.has(component.tone) ? component.tone : 'neutral',
     facts: Array.isArray(component.facts)
-      ? component.facts.map((fact) => text(fact, '')).filter(Boolean)
+      ? component.facts.map(formatFact).filter(Boolean)
       : [],
   }
 }
@@ -456,23 +271,71 @@ function normalizeFields(fields) {
     }))
 }
 
+function normalizeTableColumns(columns) {
+  return Array.isArray(columns)
+    ? columns
+        .map((column) => {
+          if (column && typeof column === 'object') {
+            return text(column.label || column.title || column.name || column.key, '')
+          }
+
+          return text(column, '')
+        })
+        .filter(Boolean)
+    : []
+}
+
+function normalizeTableRows(rows, columns) {
+  if (!Array.isArray(rows)) {
+    return []
+  }
+
+  return rows.map((row) => {
+    if (Array.isArray(row)) {
+      return row.map((cell) => text(cell, ''))
+    }
+
+    if (row && typeof row === 'object') {
+      return columns.map((column) => text(row[column] ?? row[safeId(column, '')], ''))
+    }
+
+    return []
+  })
+}
+
+function formatFact(fact) {
+  if (fact && typeof fact === 'object') {
+    const label = text(fact.label || fact.title || fact.name, '').trim()
+    const value = text(fact.value ?? fact.count ?? fact.amount ?? '', '').trim()
+
+    if (label && value) {
+      return `${label}: ${value}`
+    }
+
+    return label || value
+  }
+
+  return text(fact, '').trim()
+}
+
 function buildFullSchemaMessages(userMessage, currentComponents, recentEvents) {
   return [
     {
       role: 'system',
       content: [
-        '你是 A2UI 企业表单生成器，只能返回 JSON，不要返回 Markdown。',
+        '你是 A2UI 企业 UI Payload 生成器，只能返回 JSON，不要返回 Markdown。',
         '返回完整 A2UIResponse：{"agentMessage":"...","components":[...]}。',
-        '这是首次生成模式，可以生成完整 UI。',
+        '这是首次生成模式。你需要根据用户需求自己决定 Payload，可生成表单、数据表格、指标卡片、进度或操作按钮。',
         uiContractText(),
-        '优先生成 form 组件，submitAction 使用 create_enterprise_form。',
+        '如果用户要录入、审批、提交信息，优先生成 form 组件，submitAction 使用 create_enterprise_form。',
+        '如果用户要查看数据、列表、统计或看板，优先生成 card/table/progress 组合，不要强行回退成表单模板。',
         '不要输出 HTML、CSS、React、Tailwind className、style、颜色、间距、字体、阴影。',
       ].join('\n'),
     },
     {
       role: 'user',
       content: JSON.stringify({
-        task: '首次生成企业表单 UI',
+        task: '首次生成企业 UI Payload',
         message: userMessage,
         currentComponents,
         recentEvents: Array.isArray(recentEvents) ? recentEvents.slice(-8) : [],
@@ -486,7 +349,7 @@ function buildPatchMessages(userMessage, currentComponents, recentEvents) {
     {
       role: 'system',
       content: [
-        '你是 A2UI 企业表单 Schema 修改器，只能返回 JSON，不要返回 Markdown。',
+        '你是 A2UI 企业 UI Payload 修改器，只能返回 JSON，不要返回 Markdown。',
         '这是后续编辑模式。你不能返回完整 UI Schema，只能返回 Patch。',
         'Patch 格式：{"op":"...","message":"..."}，或 {"op":"batch","message":"...","patches":[...]}。',
         '允许 op：addField, updateField, removeField, moveField, updateForm, updateTableRow, noop, batch。',
@@ -517,12 +380,12 @@ function uiContractText() {
     '字段白名单：text, number, select, textarea。',
     '动作白名单：start_form_builder, create_enterprise_form, generate_field_blueprint, approve_field_blueprint, generate_workflow, publish_form, finish_publish, reset_demo。',
     '视觉约束：所有样式来自固定企业 UI Kit 和 design tokens；Schema 只描述业务结构，不描述视觉样式。',
+    '业务约束：Payload 由 AI 根据用户意图决定，但必须能被白名单 Renderer 稳定渲染。',
     '表单字段应体现企业能力：必填、选项、字段顺序、审批、权限、数据归档。',
+    '数据展示应优先使用 table 展示明细、card.facts 展示指标摘要、progress 展示进度状态。',
+    'card.facts 优先输出字符串数组，例如 ["待准入: 12", "高风险: 3"]。',
+    'table.columns 必须输出字符串数组；table.rows 必须输出二维字符串数组，顺序与 columns 对齐。',
   ].join('\n')
-}
-
-function hasEditableForm(components) {
-  return components.some((component) => component.type === 'form')
 }
 
 function normalizePatch(value) {
@@ -864,131 +727,6 @@ function allowedAction(value, fallback) {
   }
 
   return fallback
-}
-
-function buildDeterministicResponse(message) {
-  const normalized = normalizeIntent(message)
-  const template = pickTemplateFromConfig(normalized)
-
-  return normalizeA2UIResponse({
-    agentMessage: `已生成「${template.title}」。相同输入会稳定返回同一套 Ant Design 表单 Schema。`,
-    components: [
-      {
-        id: template.id,
-        type: 'form',
-        title: template.title,
-        description: template.description,
-        submitLabel: '提交表单',
-        submitAction: 'create_enterprise_form',
-        fields: template.fields,
-      },
-    ],
-  })
-}
-
-function buildDeterministicPatch(message, components) {
-  const normalized = normalizeIntent(message)
-  const form = findForm(components)
-
-  if (!form) {
-    return {
-      op: 'noop',
-      message: '当前没有可编辑表单，请先输入一个企业表单需求。',
-    }
-  }
-
-  const rule = deterministicConfig.patchRules.find((candidate) =>
-    includesAny(normalized, candidate.intentKeywords),
-  )
-
-  if (rule) {
-    return buildPatchFromRule(rule, form)
-  }
-
-  return {
-    op: 'noop',
-    message: '没有识别到可应用的确定性修改，请明确要新增、删除或修改的字段。',
-  }
-}
-
-function pickTemplateFromConfig(normalized) {
-  return (
-    deterministicConfig.templates.find((template) =>
-      includesAny(normalized, template.intentKeywords),
-    ) ||
-    deterministicConfig.templates.find((template) => template.default) ||
-    deterministicConfig.templates[0]
-  )
-}
-
-function buildPatchFromRule(rule, form) {
-  if (rule.duplicateFieldName && form.fields.some((field) => field.name === rule.duplicateFieldName)) {
-    return {
-      op: 'noop',
-      message: rule.duplicateMessage || '当前表单已经包含该字段，UI 保持不变。',
-    }
-  }
-
-  if (rule.op === 'addField') {
-    return normalizePatch({
-      op: 'addField',
-      componentId: form.id,
-      position: resolveConfiguredPosition(rule.position, form),
-      field: rule.field,
-      message: rule.message,
-    })
-  }
-
-  if (rule.op === 'updateField') {
-    return normalizePatch({
-      op: 'updateField',
-      componentId: form.id,
-      fieldName: findExistingField(form, rule.targetFieldNames || []),
-      changes: rule.changes || {},
-      message: rule.message,
-    })
-  }
-
-  if (rule.op === 'removeField') {
-    return normalizePatch({
-      op: 'removeField',
-      componentId: form.id,
-      fieldName: findExistingField(form, rule.targetFieldNames || []),
-      message: rule.message,
-    })
-  }
-
-  return {
-    op: 'noop',
-    message: rule.message || '该规则暂不支持应用。',
-  }
-}
-
-function resolveConfiguredPosition(position, form) {
-  if (!position || typeof position !== 'object') {
-    return {}
-  }
-
-  return {
-    beforeFieldName: Array.isArray(position.beforeAnyFieldName)
-      ? findExistingField(form, position.beforeAnyFieldName)
-      : position.beforeFieldName,
-    afterFieldName: Array.isArray(position.afterAnyFieldName)
-      ? findExistingField(form, position.afterAnyFieldName)
-      : position.afterFieldName,
-  }
-}
-
-function normalizeIntent(message) {
-  return String(message).trim().toLowerCase()
-}
-
-function includesAny(value, keywords) {
-  return keywords.some((keyword) => value.includes(keyword.toLowerCase()))
-}
-
-function findExistingField(form, names) {
-  return names.find((name) => form.fields.some((field) => field.name === name)) || names[0]
 }
 
 function sendJson(res, status, body) {

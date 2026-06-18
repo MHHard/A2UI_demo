@@ -1,0 +1,116 @@
+{
+  "fields": [
+    {
+      "id": "customer.name",
+      "label": "客户名称",
+      "type": "text",
+      "sample": "华东零售集团",
+      "formInputType": "text"
+    },
+    {
+      "id": "customer.level",
+      "label": "客户等级",
+      "type": "select",
+      "sample": "A 级",
+      "options": ["A 级", "B 级", "C 级"],
+      "formInputType": "select"
+    },
+    {
+      "id": "customer.owner",
+      "label": "负责销售",
+      "type": "text",
+      "sample": "林悦",
+      "formInputType": "text"
+    },
+    {
+      "id": "customer.phone",
+      "label": "联系电话",
+      "type": "text",
+      "sample": "138-0000-5188",
+      "formInputType": "text"
+    },
+    {
+      "id": "customer.region",
+      "label": "所属区域",
+      "type": "select",
+      "sample": "华东",
+      "options": ["华东", "华北", "华南", "西南"],
+      "formInputType": "select"
+    },
+    {
+      "id": "order.lastDate",
+      "label": "最近订单日期",
+      "type": "date",
+      "sample": "2026-06-12",
+      "formInputType": "text"
+    },
+    {
+      "id": "order.amount",
+      "label": "订单金额",
+      "type": "currency",
+      "sample": "128000",
+      "formInputType": "number"
+    },
+    {
+      "id": "order.status",
+      "label": "订单状态",
+      "type": "select",
+      "sample": "待确认",
+      "options": ["待确认", "生产中", "已交付", "交付风险"],
+      "formInputType": "select"
+    },
+    {
+      "id": "order.remark",
+      "label": "备注",
+      "type": "textarea",
+      "sample": "重点客户，需跟进交付风险",
+      "formInputType": "textarea"
+    }
+  ],
+  "records": [
+    {
+      "customer.name": "华东零售集团",
+      "customer.level": "A 级",
+      "customer.owner": "林悦",
+      "customer.phone": "138-0000-5188",
+      "customer.region": "华东",
+      "order.lastDate": "2026-06-12",
+      "order.amount": "128000",
+      "order.status": "待确认",
+      "order.remark": "重点客户，需跟进交付风险"
+    },
+    {
+      "customer.name": "北辰制造",
+      "customer.level": "B 级",
+      "customer.owner": "周航",
+      "customer.phone": "139-0000-6120",
+      "customer.region": "华北",
+      "order.lastDate": "2026-06-10",
+      "order.amount": "86000",
+      "order.status": "生产中",
+      "order.remark": "月底前确认排产"
+    },
+    {
+      "customer.name": "星河医药",
+      "customer.level": "A 级",
+      "customer.owner": "陈默",
+      "customer.phone": "136-0000-7719",
+      "customer.region": "华南",
+      "order.lastDate": "2026-06-08",
+      "order.amount": "54000",
+      "order.status": "交付风险",
+      "order.remark": "等待资质补件"
+    },
+    {
+      "customer.name": "西岭能源",
+      "customer.level": "C 级",
+      "customer.owner": "许然",
+      "customer.phone": "137-0000-4208",
+      "customer.region": "西南",
+      "order.lastDate": "2026-06-05",
+      "order.amount": "32000",
+      "order.status": "已交付",
+      "order.remark": "下季度续约沟通"
+    }
+  ]
+}

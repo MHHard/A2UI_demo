@@ -3,6 +3,7 @@ import {
   Button,
   Card,
   ConfigProvider,
+  Descriptions,
   Empty,
   Form,
   Input,
@@ -22,6 +23,7 @@ import {
   type A2UIEvent,
   type A2UIResponse,
   createWelcomeResponse,
+  handleA2UIAction,
 } from './a2ui'
 
 function App() {
@@ -36,6 +38,9 @@ function App() {
   ])
   const [components, setComponents] = useState<A2UIComponent[]>(
     initialResponse.components,
+  )
+  const [viewConfig, setViewConfig] = useState<A2UIResponse['viewConfig']>(
+    initialResponse.viewConfig,
   )
   const [isThinking, setIsThinking] = useState(false)
   const [showPayload, setShowPayload] = useState(false)
@@ -59,6 +64,7 @@ function App() {
       },
     ])
     setComponents(response.components)
+    setViewConfig(response.viewConfig)
   }
 
   async function requestAgent(
@@ -74,6 +80,7 @@ function App() {
         message,
         context: {
           currentComponents: components,
+          currentViewConfig: viewConfig,
           recentEvents: currentEvents.slice(-8),
         },
       }),
@@ -110,7 +117,7 @@ function App() {
 
     try {
       const response = await requestAgent(message, nextEvents)
-      commitAgentResponse(response, 'Deterministic schema engine')
+      commitAgentResponse(response, 'AI payload engine')
     } catch (error) {
       commitAgentResponse(
         {
@@ -130,6 +137,8 @@ function App() {
     action: A2UIAction,
     payload?: Record<string, FormDataEntryValue>,
   ) {
+    const response = handleA2UIAction(action, payload)
+
     setEvents((current) => [
       ...current,
       {
@@ -137,12 +146,20 @@ function App() {
         actor: 'system',
         text: `Action: ${action} ${payload ? JSON.stringify(payload) : ''}`,
       },
+      {
+        id: Date.now() + 1,
+        actor: 'agent',
+        text: response.agentMessage,
+      },
     ])
+    setComponents(response.components)
+    setViewConfig(response.viewConfig)
   }
 
   const payload = {
     uiKit: 'Ant Design',
     mode: 'current-schema',
+    viewConfig,
     components,
   }
 
@@ -185,10 +202,10 @@ function App() {
           <section className="input-stage">
             <header className="panel-header">
               <p className="eyebrow">A2UI MVP</p>
-              <h1>企业级表单搭建</h1>
+              <h1>企业 UI Payload 生成</h1>
               <p>
-                左侧输入自然语言需求，右侧渲染固定 Ant Design UI。相同输入会走确定性
-                Schema/Patch 规则，保持稳定输出。
+                左侧输入自然语言需求，AI 决定 Payload，右侧用固定 Ant Design
+                Renderer 渲染白名单 UI。
               </p>
             </header>
 
@@ -199,7 +216,7 @@ function App() {
                   id="agent-message"
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
-                  placeholder="例如：帮我搭建一个员工费用报销审批表"
+                  placeholder="例如：帮我做一个客户订单数据看板"
                 />
                 <button type="submit" disabled={isThinking}>
                   {isThinking ? '生成中' : '发送'}
@@ -239,7 +256,7 @@ function App() {
             ) : (
               <Card className="empty-render-card">
                 <Empty
-                  description="输入一个企业表单需求后，这里会直接渲染 Ant Design 表单 UI"
+                  description="输入一个企业 UI 或数据展示需求后，这里会直接渲染 Ant Design UI"
                 />
               </Card>
             )}
@@ -342,6 +359,23 @@ function A2UIRenderer({
                   {component.submitLabel}
                 </Button>
               </Form>
+            </Card>
+          )
+        }
+
+        if (component.type === 'detail') {
+          return (
+            <Card className="generated-card" key={component.id} title={component.title}>
+              <Descriptions
+                bordered
+                column={{ xs: 1, sm: 2, lg: 2 }}
+                items={component.items.map((item, index) => ({
+                  key: `${component.id}-${item.label}-${index}`,
+                  label: item.label,
+                  children: item.value || '-',
+                }))}
+                size="middle"
+              />
             </Card>
           )
         }

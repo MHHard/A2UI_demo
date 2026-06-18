@@ -1,0 +1,23 @@
+{
+  "templates": [
+    {
+      "id": "form-fill",
+      "name": "表单填写",
+      "title": "客户信息采集表",
+      "description": "固定 Ant Design 表单布局，只允许替换字段、顺序和默认文案。",
+      "submitLabel": "提交采集表"
+    },
+    {
+      "id": "list",
+      "name": "列表",
+      "title": "客户订单列表",
+      "description": "固定 Ant Design 表格布局，只允许替换列字段和排序。"
+    },
+    {
+      "id": "detail",
+      "name": "表单详情",
+      "title": "客户详情",
+      "description": "固定详情分组布局，只允许替换字段和分组标题。"
+    }
+  ]
+}

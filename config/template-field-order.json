@@ -1,0 +1,62 @@
+{
+  "views": {
+    "form-fill": {
+      "templateId": "form-fill",
+      "sections": [
+        {
+          "id": "customer-form",
+          "title": "客户信息采集",
+          "fields": [
+            "customer.name",
+            "customer.level",
+            "customer.owner",
+            "customer.phone",
+            "order.remark"
+          ]
+        }
+      ]
+    },
+    "list": {
+      "templateId": "list",
+      "sections": [
+        {
+          "id": "order-columns",
+          "title": "客户订单列表",
+          "fields": [
+            "customer.name",
+            "customer.level",
+            "order.lastDate",
+            "order.amount",
+            "order.status"
+          ]
+        }
+      ]
+    },
+    "detail": {
+      "templateId": "detail",
+      "sections": [
+        {
+          "id": "basic-info",
+          "title": "基础信息",
+          "fields": [
+            "customer.name",
+            "customer.level",
+            "customer.owner",
+            "customer.phone"
+          ]
+        },
+        {
+          "id": "trade-info",
+          "title": "交易信息",
+          "fields": [
+            "customer.region",
+            "order.lastDate",
+            "order.amount",
+            "order.status",
+            "order.remark"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -19,6 +19,15 @@ export type A2UIComponent =
     }
   | {
       id: string
+      type: 'detail'
+      title: string
+      items: Array<{
+        label: string
+        value: string
+      }>
+    }
+  | {
+      id: string
       type: 'form'
       title: string
       description?: string
@@ -77,6 +86,16 @@ export type A2UIAction =
 export type A2UIResponse = {
   agentMessage: string
   components: A2UIComponent[]
+  templateId?: string
+  templateName?: string
+  viewConfig?: {
+    templateId: string
+    sections: Array<{
+      id: string
+      title: string
+      fields: string[]
+    }>
+  }
 }
 
 export type A2UIEvent = {
@@ -96,7 +115,7 @@ export type FormDraft = {
 export function createWelcomeResponse(): A2UIResponse {
   return {
     agentMessage:
-      '输入一个企业表单需求，右侧会渲染固定 Ant Design UI Kit 生成的表单。',
+      '输入一个企业 UI 或数据展示需求，AI 会生成受控 Payload，右侧用固定 Ant Design Renderer 渲染。',
     components: [],
   }
 }
